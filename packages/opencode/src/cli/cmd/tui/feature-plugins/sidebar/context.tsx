@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@opencode-ai/sdk/v2"
 import type { TuiPlugin, TuiPluginApi, TuiPluginModule } from "@opencode-ai/plugin/tui"
-import { createMemo } from "solid-js"
+import { createMemo, createResource, Show } from "solid-js"
+import { CopilotUsage } from "@/copilot-usage"
 
 const id = "internal:sidebar-context"
 
@@ -8,6 +9,11 @@ const money = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 })
+
+export function usageKey(id: string | null, len: number) {
+  if (!id) return null
+  return { id, len }
+}
 
 function View(props: { api: TuiPluginApi; session_id: string }) {
   const theme = () => props.api.theme.current
@@ -32,6 +38,26 @@ function View(props: { api: TuiPluginApi; session_id: string }) {
     }
   })
 
+  // Re-read copilot usage whenever message list changes (new prompt = new message)
+  const copilot = createMemo(() => {
+    const providers = props.api.state.provider.filter(
+      (p) => p.id === "github-copilot" || p.id.startsWith("github-copilot:"),
+    )
+    if (!providers.length) return null
+    // Find the provider used by the last assistant message, or fall back to first
+    const last = msg().findLast((m) => m.role === "assistant")
+    const active = last && CopilotUsage.isCopilot(last.providerID) ? last.providerID : providers[0].id
+    return active
+  })
+
+  const [usage] = createResource(
+    () => usageKey(copilot(), msg().length),
+    async (key) => {
+      if (!key) return null
+      return CopilotUsage.get(key.id)
+    },
+  )
+
   return (
     <box>
       <text fg={theme().text}>
@@ -40,6 +66,9 @@ function View(props: { api: TuiPluginApi; session_id: string }) {
       <text fg={theme().textMuted}>{state().tokens.toLocaleString()} tokens</text>
       <text fg={theme().textMuted}>{state().percent ?? 0}% used</text>
       <text fg={theme().textMuted}>{money.format(cost())} spent</text>
+      <Show when={usage() && copilot()}>
+        <text fg={theme().textMuted}>{usage()!.count}/300 premium requests</text>
+      </Show>
     </box>
   )
 }

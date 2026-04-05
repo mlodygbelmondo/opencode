@@ -47,6 +47,7 @@ import { AppFileSystem } from "@/filesystem"
 import { Truncate } from "@/tool/truncate"
 import { decodeDataUrl } from "@/util/data-url"
 import { Process } from "@/util/process"
+import { CopilotUsage } from "@/copilot-usage"
 import { Cause, Effect, Exit, Layer, Option, Scope, ServiceMap } from "effect"
 import { InstanceState } from "@/effect/instance-state"
 import { makeRuntime } from "@/effect/run-service"
@@ -1308,6 +1309,13 @@ NOTE: At any point in time through this workflow you should feel free to ask the
           yield* Effect.promise(() => SessionRevert.cleanup(session))
           const message = yield* createUserMessage(input)
           yield* sessions.touch(input.sessionID)
+
+          // Track copilot premium request usage
+          if (CopilotUsage.isCopilot(message.info.model.providerID)) {
+            yield* Effect.promise(() =>
+              CopilotUsage.increment(message.info.model.providerID, CopilotUsage.cost(message.info.model.modelID)),
+            )
+          }
 
           const permissions: Permission.Ruleset = []
           for (const [t, enabled] of Object.entries(input.tools ?? {})) {

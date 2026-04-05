@@ -71,12 +71,25 @@ export function DialogModel(props: { providerID?: string }) {
       "Recent",
     )
 
+    // Deduplicate copilot providers: show models from only one copilot account
+    // (the active one or the first). Cycling accounts is handled by cycleProvider().
+    const activeCopilot = local.model.current()?.providerID
+    let copilotShown = false
     const providerOptions = pipe(
       sync.data.provider,
       sortBy(
         (provider) => provider.id !== "opencode",
         (provider) => provider.name,
       ),
+      filter((provider) => {
+        const copilot = provider.id === "github-copilot" || provider.id.startsWith("github-copilot:")
+        if (!copilot) return true
+        if (copilotShown) return false
+        // If the active model is on a copilot provider, only show that one
+        if (activeCopilot?.startsWith("github-copilot") && provider.id !== activeCopilot) return false
+        copilotShown = true
+        return true
+      }),
       flatMap((provider) =>
         pipe(
           provider.models,
